@@ -63,10 +63,113 @@ def origins(packages, installed):
     return results
 
 
+def compare(before, entries):
+    if (
+        before["formatVersion"] != 1
+        or before["complete"] is not True
+        or not isinstance(before["entries"], list)
+    ):
+        raise ValueError()
+
+    def totals(items):
+        result = collections.Counter()
+        for item in items:
+            name = item["name"]
+            size = item["size"]
+            if type(size) != int or size < 0:
+                raise ValueError()
+            if name is not None and not all(
+                isinstance(item[k], str) for k in ("name", "version", "path")
+            ):
+                raise ValueError()
+            result[name] += size
+        return result
+
+    old = totals(before["entries"])
+    new = totals(entries)
+    for name in sorted(old.keys() | new.keys(), key=str):
+        if name not in old or name not in new or old[name] != new[name]:
+            print(
+                "Delta", safe(name or "[unclassified]"), f"{new[name] - old[name]:+d} B"
+            )
+    print("Net", f"{new.total() - old.total():+d} B")
+
+
+def unused():
+    import tree_sitter_javascript as js
+    import tree_sitter_typescript as ts
+    from tree_sitter import Language, Parser
+
+    manifest = read(Path("package.json"))
+    candidates = set()
+    for key in ("dependencies", "optionalDependencies", "devDependencies"):
+        candidates.update(manifest.get(key, {}).keys())
+    dynamic = False
+
+    def fail(error):
+        raise error
+
+    for directory, dirs, files in os.walk(".", onerror=fail):
+        dirs[:] = [name for name in dirs if name not in (".git", "node_modules")]
+        for name in files:
+            path = Path(directory) / name
+            if (
+                path.suffix
+                not in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
+                or path.is_symlink()
+                or not path.is_file()
+            ):
+                continue
+            lang = {
+                ".ts": ts.language_typescript,
+                ".cts": ts.language_typescript,
+                ".mts": ts.language_typescript,
+                ".tsx": ts.language_tsx,
+            }.get(path.suffix, js.language)
+            root = Parser(Language(lang())).parse(path.read_bytes()).root_node
+            dynamic |= root.has_error
+            stack = [root]
+            while stack:
+                node = stack.pop()
+                stack.extend(node.named_children)
+                if node.type in ("import_statement", "export_statement"):
+                    ref = node.child_by_field_name("source")
+                    if not ref:
+                        continue
+                elif node.type == "call_expression":
+                    fn = node.child_by_field_name("function")
+                    if not fn or fn.text not in (b"require", b"import"):
+                        continue
+                    args = node.child_by_field_name("arguments")
+                    if not args or not args.named_children:
+                        dynamic = True
+                        continue
+                    ref = args.named_children[0]
+                else:
+                    continue
+                if ref.type != "string":
+                    dynamic = True
+                    continue
+                spec = ref.text[1:-1].decode()
+                candidates.discard(
+                    "/".join(spec.split("/")[: 2 if spec.startswith("@") else 1])
+                )
+    print("Review candidates only. Configuration and dynamic usage may be missed.")
+    for name in sorted(candidates):
+        print("Uncertain" if dynamic else "No static reference", safe(name))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("dir", type=Path)
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--save", type=Path)
+    group.add_argument("--compare", type=Path)
+    p.add_argument("--unused", action="store_true")
     a = p.parse_args()
+    for field in ("save", "compare"):
+        if getattr(a, field):
+            setattr(a, field, getattr(a, field).absolute())
     if not a.dir.is_dir():
         p.error("invalid directory")
     os.chdir(a.dir)
@@ -165,7 +268,33 @@ def main():
                 )
     for e in sorted(errors):
         print("Unreadable or invalid:", safe(e), file=sys.stderr)
-    return int(bool(errors))
+    if errors:
+        return 1
+    try:
+        if a.save or a.compare:
+            entries = [
+                dict(
+                    path=path,
+                    name=installed[path][0] if path else None,
+                    version=installed[path][1] if path else None,
+                    size=size,
+                )
+                for path, size in sizes.items()
+            ]
+            if a.save:
+                if a.save.resolve().is_relative_to(Path.cwd()):
+                    p.error("save outside project")
+                with a.save.open("x") as stream:
+                    json.dump(
+                        dict(formatVersion=1, complete=True, entries=entries), stream
+                    )
+            else:
+                compare(read(a.compare), entries)
+        if a.unused:
+            unused()
+    except (TypeError, AttributeError, KeyError, ValueError, FileExistsError):
+        p.error("invalid snapshot, existing file or invalid manifest")
+    return 0
 
 
 if __name__ == "__main__":

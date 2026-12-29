@@ -4,14 +4,17 @@
 
 ## ビルドと実行
 
-Linux x86-64、Blood 0.0.26、Clang 16 以上、Python 3.11 以上、Make、Git を使用します。Blood の共有ライブラリを Python 標準ライブラリから呼び出します。初回とソース変更時はリポジトリ直下で以下を実行してください。
+Linux x86-64、Blood 0.0.26、Clang 16 以上、Python 3.11 以上、Make、Git を使用します。Blood の共有ライブラリを Pythonから呼び出します。初回とソース変更時はリポジトリ直下で以下を実行してください。
 
 ```sh
+python3 -m pip install -r requirements.txt
 make check
 ./codeweight --help
 ```
 
-P0 の対象は末尾のタスク表を参照してください。以下の表示例はイメージで、P1 の機能は未実装です。
+## 拡張機能
+
+`./codeweight . --save ../before.json` でプロジェクト外に保存し、更新後に `./codeweight . --compare ../before.json` でバイト差を確認します。`--unused` は JS・TS で静的参照を確認できない直接依存を調査候補として表示します。削除は行いません。
 
 ## 依存パッケージの内訳を見る
 
@@ -41,14 +44,14 @@ Multiple versions
 
 - [x] パッケージごとにファイルサイズを合算し、入れ子になった依存先の二重集計を防ぐ
 - [x] 複数バージョンの依存元をロックファイルからたどる
-- [ ] 依存関係を更新する前後で容量を比較する
-- [ ] ソースコードから参照を確認できないパッケージを、削除前の調査候補として示す
+- [x] 依存関係を更新する前後で容量を比較する
+- [x] ソースコードから参照を確認できないパッケージを、削除前の調査候補として示す
 
 ## 設計と実装タスク
 
 [要件定義](docs/requirements.md) · [詳細設計](docs/design.md) · [Issue 一覧](https://github.com/AI1411/codeweight/issues)
 
-P0 は初版、P1 は後続の拡張です。
+P0 は初版、P1 は追加機能です。
 
 <a name="tasks"></a>
 

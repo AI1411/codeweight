@@ -59,4 +59,25 @@ with tempfile.TemporaryDirectory() as d:
     assert "Multiple versions: b" not in run(".")
     Path("package-lock.json").write_text('{"lockfileVersion":1}')
     assert "unknown" in run(".")
+    with tempfile.TemporaryDirectory() as external:
+        snap = Path(external) / "prev.json"
+        run(".", "--save", "inside", code=2)
+        run(".", "--save", snap)
+        run(".", "--save", snap, code=2)
+        Path(c + "/extra").write_bytes(bytes(9))
+        assert "Net +9 B" in run(".", "--compare", snap)
+        snap.write_text('{"formatVersion":2}')
+        run(".", "--compare", snap, code=2)
+        snap.write_text('{"formatVersion":1,"complete":false,"entries":[]}')
+        run(".", "--compare", snap, code=2)
+    Path("package.json").write_text(
+        json.dumps({"dependencies": {"@scope/a": "1", "b": "1", "maybe": "1"}})
+    )
+    Path("main.ts").write_text("import '@scope/a/sub'; require('b'); require(name)")
+    s = run(".", "--unused")
+    assert (
+        "Uncertain maybe" in s
+        and "Uncertain @scope/a" not in s
+        and "Uncertain b" not in s
+    )
 print("CLI checks passed")
