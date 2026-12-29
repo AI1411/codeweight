@@ -1,0 +1,17 @@
+namespace codeweight
+
+// Attribute each file to exactly one installation and accumulate by name.
+@export("aggregate")
+pub fn aggregate(sizes:[u64],owners:[u64],mut totals:[u64])->u64 {
+    let sum=0u64
+    for i in 0..sizes.len() {
+        totals[owners[i]]+=sizes[i]
+        sum+=sizes[i]
+    }
+    sum
+}
+test "independent installations" {
+    let totals=[0u64,0u64,0u64]
+    assert aggregate([10,5,1],[1,2,0],mut totals)==16
+    assert totals[1]==10 && totals[2]==5
+}
