@@ -58,12 +58,38 @@ def origins(packages, installed):
                             isinstance(item, dict)
                             and item.get("version") == installed[dest][1]
                         ):
-                            results[dest].add(f"{source or 'root'} ({version})")
+                            results[dest].add((source, str(version)))
                         break
     return results
 
 
-def compare(before, entries):
+def explain_path(path, via):
+    pending = [(path, [path], {path})]
+    while pending:
+        node, trail, seen = pending.pop()
+        if not node:
+            print(safe(" -> ".join(["root"] + trail)))
+            continue
+        parents = via.get(node)
+        if not parents:
+            print("Unknown origin:", safe(" -> ".join(trail)))
+            continue
+        for parent, version in sorted(parents):
+            if parent in seen:
+                print("Cycle:", safe(parent))
+                continue
+            pending.append(
+                (
+                    parent,
+                    [f"{node} ({version})"] + trail[1:]
+                    if not parent
+                    else [parent, f"{node} ({version})"] + trail[1:],
+                    seen | {parent},
+                )
+            )
+
+
+def compare(before, entries, growth):
     if (
         before["formatVersion"] != 1
         or before["complete"] is not True
@@ -87,15 +113,26 @@ def compare(before, entries):
 
     old = totals(before["entries"])
     new = totals(entries)
-    for name in sorted(old.keys() | new.keys(), key=str):
+
+    def order(name):
+        return (old[name] - new[name] if growth else 0, str(name))
+
+    for name in sorted(old.keys() | new.keys(), key=order):
         if name not in old or name not in new or old[name] != new[name]:
             print(
-                "Delta", safe(name or "[unclassified]"), f"{new[name] - old[name]:+d} B"
+                "Delta",
+                "added"
+                if name not in old
+                else "removed"
+                if name not in new
+                else "changed",
+                safe(name or "[unclassified]"),
+                f"{new[name] - old[name]:+d} B",
             )
     print("Net", f"{new.total() - old.total():+d} B")
 
 
-def unused():
+def unused(explain):
     import tree_sitter_typescript as ts
     from tree_sitter import Language, Parser
 
@@ -131,6 +168,8 @@ def unused():
             while stack:
                 node = stack.pop()
                 stack.extend(node.named_children)
+                if explain and (node.is_error or node.is_missing):
+                    print("Parse error", safe(path), node.start_point.row + 1)
                 if node.type in ("import_statement", "export_statement"):
                     ref = node.child_by_field_name("source")
                     if not ref:
@@ -140,6 +179,12 @@ def unused():
                     if not fn or fn.text not in (b"require", b"import"):
                         continue
                     args = node.child_by_field_name("arguments")
+                    if explain and (
+                        not args
+                        or not args.named_children
+                        or args.named_children[0].type != "string"
+                    ):
+                        print("Dynamic reference", safe(path), node.start_point.row + 1)
                     if not args or not args.named_children:
                         dynamic = True
                         continue
@@ -154,6 +199,10 @@ def unused():
                     "/".join(spec.split("/")[: 2 if spec.startswith("@") else 1])
                 )
     print("Review candidates only. Configuration and dynamic usage may be missed.")
+    if explain:
+        print(
+            "No static imports found for the candidates. Check package.json scripts and build configuration before removal."
+        )
     for name in sorted(candidates):
         print("Uncertain" if dynamic else "No static reference", safe(name))
 
@@ -165,7 +214,17 @@ def main():
     group.add_argument("--save", type=Path)
     group.add_argument("--compare", type=Path)
     p.add_argument("--unused", action="store_true")
+    p.add_argument("--top", type=int)
+    p.add_argument("--why")
+    p.add_argument("--sort", choices=["growth"])
+    p.add_argument("--explain", action="store_true")
     a = p.parse_args()
+    if a.top is not None and a.top < 1:
+        p.error("use --top 10")
+    if a.sort and not a.compare:
+        p.error("use --compare FILE --sort growth")
+    if a.explain and not a.unused:
+        p.error("use --unused --explain")
     for field in ("save", "compare"):
         if getattr(a, field):
             setattr(a, field, getattr(a, field).absolute())
@@ -235,11 +294,19 @@ def main():
         return f"{value / 1048576:.3f} MiB ({value} B)"
 
     print("Partial" if errors else "Total", fmt(total))
-    for name, i in sorted(
-        ids.items(), key=lambda pair: (-totals[pair[1]], pair[0] or "")
-    ):
-        if name or totals[i]:
-            print(safe(name or "[unclassified]"), fmt(totals[i]))
+    ordered = sorted(ids.items(), key=lambda pair: (-totals[pair[1]], pair[0] or ""))
+    if a.top:
+        selected = [(name, totals[i]) for name, i in ordered if name][: a.top]
+        for name, size in selected:
+            print(safe(name), fmt(size), f"{100 * size / total if total else 0:.1f}%")
+        print(
+            "Other incl. unclassified",
+            fmt(total - sum(size for name, size in selected)),
+        )
+    else:
+        for name, i in ordered:
+            if name or totals[i]:
+                print(safe(name or "[unclassified]"), fmt(totals[i]))
     try:
         lock = read(Path("package-lock.json"))
         if (
@@ -252,7 +319,16 @@ def main():
     except (ValueError, OSError):
         via = {}
         print("Dependency origins unknown")
+    if a.why:
+        if a.why not in groups:
+            print("Not installed", safe(a.why))
+        for v, paths in sorted(groups.get(a.why, {}).items()):
+            for path in sorted(paths):
+                print(safe(a.why + "@" + v), safe(path))
+                explain_path(path, via)
     for name, versions in sorted(groups.items()):
+        if a.why or a.top:
+            continue
         if len(versions) < 2:
             continue
         print("Multiple versions:", safe(name))
@@ -263,7 +339,13 @@ def main():
                     " ",
                     safe(x),
                     "via",
-                    safe(", ".join(sorted(via.get(x, ["unknown"])))),
+                    safe(
+                        ", ".join(
+                            f"{parent or 'root'} ({version})"
+                            for parent, version in sorted(via.get(x, []))
+                        )
+                        or "unknown"
+                    ),
                 )
     for e in sorted(errors):
         print("Unreadable or invalid:", safe(e), file=sys.stderr)
@@ -281,16 +363,37 @@ def main():
                 for path, size in sizes.items()
             ]
             if a.save:
+                import shlex
+
+                candidate = Path.cwd().parent / "before.json"
+                i = 1
+                while os.path.lexists(candidate):
+                    candidate = candidate.with_name(f"before-{i}.json")
+                    i += 1
+
+                def reject(reason):
+                    p.error(f"{reason}. Try --save {shlex.quote(str(candidate))}")
+
                 if a.save.resolve().is_relative_to(Path.cwd()):
-                    p.error("save outside project")
-                with a.save.open("x") as stream:
-                    json.dump(
-                        dict(formatVersion=1, complete=True, entries=entries), stream
-                    )
+                    reject("save outside project")
+                try:
+                    with a.save.open("x") as stream:
+                        json.dump(
+                            dict(formatVersion=1, complete=True, entries=entries),
+                            stream,
+                        )
+                except FileExistsError:
+                    reject("file exists")
+                except FileNotFoundError:
+                    reject("parent directory missing")
+                except PermissionError:
+                    reject("permission denied")
+                except OSError:
+                    reject("cannot write snapshot")
             else:
-                compare(read(a.compare), entries)
+                compare(read(a.compare), entries, a.sort == "growth")
         if a.unused:
-            unused()
+            unused(a.explain)
     except (TypeError, AttributeError, KeyError, ValueError, FileExistsError):
         p.error("invalid snapshot, existing file or invalid manifest")
     return 0
