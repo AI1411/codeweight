@@ -34,3 +34,20 @@ Multiple versions
 - [ ] 複数バージョンの依存元をロックファイルからたどる
 - [ ] 依存関係を更新する前後で容量を比較する
 - [ ] ソースコードから参照を確認できないパッケージを、削除前の調査候補として示す
+
+## 設計と実装タスク
+
+[要件定義](docs/requirements.md) · [詳細設計](docs/design.md) · [Issue 一覧](https://github.com/AI1411/codeweight/issues)
+
+P0 は初版、P1 は後続の拡張です。
+
+<a name="tasks"></a>
+
+| 優先度 | 要件 | タスク | 先行要件 |
+| --- | --- | --- | --- |
+| P0 | [R01](docs/requirements.md#r01) | [#1 インストール済みパッケージの境界を特定する](https://github.com/AI1411/codeweight/issues/1) | なし |
+| P0 | [R02](docs/requirements.md#r02) | [#2 二重集計を防いでパッケージ別の容量を表示する](https://github.com/AI1411/codeweight/issues/2) | R01 |
+| P0 | [R03](docs/requirements.md#r03) | [#3 複数バージョンの内訳と配置場所を表示する](https://github.com/AI1411/codeweight/issues/3) | R02 |
+| P0 | [R04](docs/requirements.md#r04) | [#4 package-lock から導入元と要求範囲を解決する](https://github.com/AI1411/codeweight/issues/4) | R03 |
+| P1 | [R05](docs/requirements.md#r05) | [#5 更新前後の容量差を比較する](https://github.com/AI1411/codeweight/issues/5) | R02 |
+| P1 | [R06](docs/requirements.md#r06) | [#6 静的参照が見つからない依存先を調査候補として示す](https://github.com/AI1411/codeweight/issues/6) | R01 |
