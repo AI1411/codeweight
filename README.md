@@ -78,3 +78,45 @@ P0 は初版、P1 は追加機能です。
 | P0 | [R04](docs/requirements.md#r04) | [#4 package-lock から導入元と要求範囲を解決する](https://github.com/AI1411/codeweight/issues/4) | R03 |
 | P1 | [R05](docs/requirements.md#r05) | [#5 更新前後の容量差を比較する](https://github.com/AI1411/codeweight/issues/5) | R02 |
 | P1 | [R06](docs/requirements.md#r06) | [#6 静的参照が見つからない依存先を調査候補として示す](https://github.com/AI1411/codeweight/issues/6) | R01 |
+
+## 操作例
+
+### 容量の大きい上位パッケージと全体に占める割合を表示する
+
+```sh
+codeweight . --top 10
+```
+
+同名パッケージを集約した上位10件の容量と構成比、残りの容量を表示する。
+
+### 特定パッケージが導入された経路をたどる
+
+```sh
+codeweight . --why @scope/parser
+```
+
+指定名の版と配置場所ごとにルートからの依存経路と要求バージョンを示す。
+
+### 比較結果を容量の増加順に並べる
+
+```sh
+codeweight . --compare ../before.json --sort growth
+```
+
+増加量の大きい順に表示し、追加・削除・サイズ変更を区別する。
+
+### 未使用候補に判断根拠と確認場所を添える
+
+```sh
+codeweight . --unused --explain
+```
+
+静的参照なしと解析不能を分け、動的参照や構文エラーを検出したファイル位置を表示する。
+
+### 保存先が無効な場合に使えるパスの例を示す
+
+```sh
+codeweight . --save ./before.json
+```
+
+対象内・既存・親ディレクトリなし・書き込み不可を区別し、対象外の保存先を使った操作例を示す。

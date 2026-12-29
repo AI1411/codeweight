@@ -81,3 +81,30 @@ with tempfile.TemporaryDirectory() as d:
         and "Uncertain b" not in s
     )
 print("CLI checks passed")
+
+with tempfile.TemporaryDirectory() as d:
+    os.chdir(d)
+    install("node_modules/pkg", "pkg", "1")
+    Path("package-lock.json").write_text(
+        json.dumps(
+            dict(
+                lockfileVersion=3,
+                packages={
+                    "": {"dependencies": {"pkg": "^1"}},
+                    "node_modules/pkg": {"version": "1"},
+                },
+            )
+        )
+    )
+    assert "root -> node_modules/pkg (^1)" in run(".", "--why", "pkg")
+    assert "100.0%" in run(".", "--top", "1")
+    Path("package.json").write_text('{"dependencies":{"pkg":"1"}}')
+    Path("a.js").write_text("require(variable)")
+    assert "Dynamic reference a.js 1" in run(".", "--unused", "--explain")
+    assert "Try --save" in run(".", "--save", "inside", code=2)
+    with tempfile.TemporaryDirectory() as outside:
+        f = Path(outside) / "before.json"
+        run(".", "--save", f)
+        assert "file exists" in run(".", "--save", f, code=2)
+        Path("node_modules/pkg/f").write_text("xx")
+        assert "changed pkg +2 B" in run(".", "--compare", f, "--sort", "growth")
